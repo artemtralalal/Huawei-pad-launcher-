@@ -10,7 +10,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("onboarding_done", v).apply()
 
     var displayScale: Float
-        get() = sp.getFloat("display_scale", 0.90f)
+        get() = sp.getFloat("display_scale", 0.85f)
         set(v) = sp.edit().putFloat("display_scale", v).apply()
 
     var refreshRate: Int
