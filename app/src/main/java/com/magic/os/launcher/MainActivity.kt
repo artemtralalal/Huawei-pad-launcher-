@@ -51,6 +51,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +68,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,6 +95,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -127,6 +131,7 @@ private fun LauncherRoot(prefs: Prefs, repo: AppRepository) {
     var stage by remember { mutableStateOf(if (prefs.onboardingDone) RootStage.DESKTOP else RootStage.ONBOARDING) }
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var wallpaperUri by remember { mutableStateOf(prefs.wallpaperUri) }
+    var displayScale by remember { mutableFloatStateOf(prefs.displayScale.coerceIn(0.75f, 1.1f)) }
 
     LaunchedEffect(Unit) {
         apps = repo.loadApps()
@@ -142,22 +147,30 @@ private fun LauncherRoot(prefs: Prefs, repo: AppRepository) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        WallpaperBackground(wallpaperUri = wallpaperUri)
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, displayScale) {
+        Density(density = baseDensity.density * displayScale, fontScale = baseDensity.fontScale)
+    }
 
-        when (stage) {
-            RootStage.ONBOARDING -> OnboardingFlow(
-                prefs = prefs,
-                apps = apps,
-                onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
-                onFinished = { stage = RootStage.DESKTOP }
-            )
-            RootStage.DESKTOP -> DesktopScreen(
-                prefs = prefs,
-                apps = apps,
-                wallpaperUri = wallpaperUri,
-                onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) }
-            )
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            WallpaperBackground(wallpaperUri = wallpaperUri)
+
+            when (stage) {
+                RootStage.ONBOARDING -> OnboardingFlow(
+                    prefs = prefs,
+                    apps = apps,
+                    onScaleApplied = { displayScale = it.coerceIn(0.75f, 1.1f) },
+                    onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                    onFinished = { stage = RootStage.DESKTOP }
+                )
+                RootStage.DESKTOP -> DesktopScreen(
+                    prefs = prefs,
+                    apps = apps,
+                    wallpaperUri = wallpaperUri,
+                    onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) }
+                )
+            }
         }
     }
 }
@@ -204,11 +217,12 @@ private fun android.graphics.Bitmap.asImageBitmapCompose() = this.asImageBitmap(
 private fun OnboardingFlow(
     prefs: Prefs,
     apps: List<AppEntry>,
+    onScaleApplied: (Float) -> Unit,
     onPickWallpaper: () -> Unit,
     onFinished: () -> Unit
 ) {
     var step by remember { mutableStateOf(OnboardStep.WELCOME) }
-    var scale by remember { mutableFloatStateOf(prefs.displayScale) }
+    var scale by remember { mutableFloatStateOf(prefs.displayScale.coerceIn(0.75f, 1.1f)) }
     var refresh by remember { mutableIntStateOf(prefs.refreshRate) }
 
     Box(Modifier.fillMaxSize()) {
@@ -217,7 +231,7 @@ private fun OnboardingFlow(
             OnboardStep.SCALE -> ScaleSetupScreen(
                 initialScale = scale,
                 initialRefresh = refresh,
-                onScaleChange = { scale = it; prefs.displayScale = it },
+                onScaleChange = { scale = it; prefs.displayScale = it; onScaleApplied(it) },
                 onRefreshChange = { refresh = it; prefs.refreshRate = it },
                 onContinue = { step = OnboardStep.READY }
             )
@@ -357,76 +371,79 @@ private fun ScaleSetupScreen(
     onContinue: () -> Unit
 ) {
     var loading by remember { mutableStateOf(true) }
-    var scale by remember { mutableFloatStateOf(initialScale) }
+    var scale by remember { mutableFloatStateOf(initialScale.coerceIn(0.75f, 1.1f)) }
     var refresh by remember { mutableIntStateOf(initialRefresh) }
-    LaunchedEffect(Unit) { delay(2000); loading = false }
+    LaunchedEffect(Unit) { delay(1600); loading = false }
 
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFF8F5FF), Color(0xFFE7DDFF), Color(0xFFFFE3F1))))) {
         AnimatedVisibility(visible = loading, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Подготовка размера экрана", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52))
-                    Spacer(Modifier.height(18.dp))
+                    Text("Подготовка размера экрана", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52))
+                    Spacer(Modifier.height(16.dp))
                     GlassWaveLoader()
                 }
             }
         }
-        AnimatedVisibility(visible = !loading, enter = fadeIn(tween(500))) {
+        AnimatedVisibility(visible = !loading, enter = fadeIn(tween(400))) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp),
+                Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Настройка масштаба экрана", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2A2140))
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    GlassCard(Modifier.weight(1f).fillMaxHeight()) {
-                        Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Предпросмотр", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52))
-                            Spacer(Modifier.height(12.dp))
+                Text("Настройка масштаба экрана", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2A2140))
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    GlassCard(Modifier.weight(0.95f).fillMaxHeight()) {
+                        Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Предпросмотр", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52), fontSize = 14.sp)
+                            Spacer(Modifier.height(8.dp))
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 Box(
                                     Modifier
-                                        .fillMaxWidth(0.85f)
-                                        .fillMaxHeight(0.8f)
+                                        .fillMaxWidth(0.82f)
+                                        .fillMaxHeight(0.72f)
                                         .graphicsLayer { scaleX = scale; scaleY = scale }
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(20.dp))
                                         .background(Color.White.copy(0.65f))
-                                        .border(1.dp, Color.White.copy(0.8f), RoundedCornerShape(24.dp)),
+                                        .border(1.dp, Color.White.copy(0.8f), RoundedCornerShape(20.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFF7AB8FF), Color(0xFFB388FF)))))
-                                        Spacer(Modifier.height(10.dp))
-                                        Text("Размер экрана", color = Color(0xFF352A52))
-                                        Text("${(scale * 100).roundToInt()}%", color = Color(0xFF6D5A8A))
+                                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(Color(0xFF7AB8FF), Color(0xFFB388FF)))))
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("Размер экрана", color = Color(0xFF352A52), fontSize = 13.sp)
+                                        Text("${(scale * 100).roundToInt()}%", color = Color(0xFF6D5A8A), fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
                     }
-                    GlassCard(Modifier.weight(1f).fillMaxHeight()) {
-                        Column(Modifier.padding(20.dp)) {
-                            Text("Размер экрана", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52))
-                            Text("Рекомендовано: 90% для этого экрана", color = Color(0xFF6D5A8A), fontSize = 13.sp)
+                    GlassCard(Modifier.weight(1.05f).fillMaxHeight()) {
+                        Column(
+                            Modifier.fillMaxSize().padding(14.dp).verticalScroll(rememberScrollState())
+                        ) {
+                            Text("Размер экрана", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52), fontSize = 15.sp)
+                            Text("Рекомендовано: 90% для этого экрана", color = Color(0xFF6D5A8A), fontSize = 12.sp)
                             Slider(
                                 value = scale,
-                                onValueChange = { scale = it; onScaleChange(it) },
+                                onValueChange = { scale = it },
+                                onValueChangeFinished = { onScaleChange(scale) },
                                 valueRange = 0.75f..1.1f,
                                 colors = SliderDefaults.colors(thumbColor = Color(0xFF4E8DFF), activeTrackColor = Color(0xFF6AA7FF), inactiveTrackColor = Color.White.copy(0.5f))
                             )
-                            Text("Текущее: ${(scale * 100).roundToInt()}%", color = Color(0xFF352A52))
-                            Spacer(Modifier.height(18.dp))
-                            Text("Частота обновления", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52))
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Текущее: ${(scale * 100).roundToInt()}%", color = Color(0xFF352A52), fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Text("Частота обновления", fontWeight = FontWeight.SemiBold, color = Color(0xFF352A52), fontSize = 15.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(60, 90, 120).forEach { hz ->
                                     RefreshChip(selected = refresh == hz, text = "$hz Гц", onClick = { refresh = hz; onRefreshChange(hz) })
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(10.dp))
                             RefreshBallSim(refresh = refresh)
-                            Spacer(Modifier.weight(1f))
-                            GlassButton(text = "Продолжить", onClick = onContinue, modifier = Modifier.align(Alignment.End))
+                            Spacer(Modifier.height(14.dp))
+                            GlassButton(text = "Продолжить", onClick = { onScaleChange(scale); onContinue() }, modifier = Modifier.align(Alignment.End))
                         }
                     }
                 }
