@@ -83,6 +83,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -197,7 +198,7 @@ private fun WallpaperBackground(wallpaperUri: String?) {
     }
 }
 
-private fun android.graphics.Bitmap.asImageBitmapCompose() = androidx.compose.ui.graphics.asImageBitmap(this)
+private fun android.graphics.Bitmap.asImageBitmapCompose() = this.asImageBitmap()
 
 @Composable
 private fun OnboardingFlow(
